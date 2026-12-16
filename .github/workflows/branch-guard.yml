@@ -1,0 +1,37 @@
+# Reusable branch-guard workflow to enforce git-flow promotion rules on PRs
+# targeting protected branches (e.g. only `dev` or `hotfix/*` may merge into `main`).
+name: branch-guard
+
+on:
+  workflow_call:
+    inputs:
+      allowed-patterns:
+        description: >-
+          Space-separated shell glob patterns of source branches allowed to open
+          a pull request into the target branch.
+        type: string
+        default: "dev hotfix/*"
+
+permissions: {}
+
+jobs:
+  check-source-branch:
+    name: check-source-branch
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify PR source branch
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          ALLOWED_PATTERNS: ${{ inputs.allowed-patterns }}
+        run: |
+          set -euo pipefail
+          for pattern in $ALLOWED_PATTERNS; do
+            # Intentional unquoted pattern matching for glob support (e.g. hotfix/*).
+            # shellcheck disable=SC2053
+            if [[ "$HEAD_REF" == $pattern ]]; then
+              echo "Allowed source branch: '$HEAD_REF' matched '$pattern'"
+              exit 0
+            fi
+          done
+          echo "::error title=branch-guard::Source branch '$HEAD_REF' is not allowed to merge here. Allowed patterns: $ALLOWED_PATTERNS"
+          exit 1
