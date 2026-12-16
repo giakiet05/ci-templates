@@ -114,6 +114,32 @@ class ParseComposeTest(unittest.TestCase):
         (svc,), _ = plan.parse_compose(compose, "compose.yaml")
         self.assertEqual(svc.dir, "services/api")
 
+    def test_x_ci_platforms_override(self) -> None:
+        compose = {
+            "services": {
+                "scraper": {
+                    "image": "ghcr.io/o/scraper",
+                    "build": ".",
+                    "x-ci": {"platforms": "linux/amd64"},
+                },
+                "api": {"image": "ghcr.io/o/api", "build": "."},
+            }
+        }
+        services, _ = plan.parse_compose(compose, "compose.yaml")
+        by_name = {svc.name: svc for svc in services}
+        self.assertEqual(by_name["scraper"].platforms, "linux/amd64")
+        self.assertEqual(by_name["api"].platforms, "")
+        built = plan.build_plan(compose, "compose.yaml", "publish", SHA, None)["build"]
+        entries = {item["name"]: item for item in built}
+        self.assertEqual(entries["scraper"]["platforms"], "linux/amd64")
+        self.assertEqual(entries["api"]["platforms"], "")
+
+    def test_x_ci_platforms_must_be_non_empty_string(self) -> None:
+        for bad in ("", "   ", ["linux/amd64"], 123):
+            compose = {"services": {"api": {"image": "ghcr.io/o/api", "build": ".", "x-ci": {"platforms": bad}}}}
+            with self.assertRaises(plan.PlanError):
+                plan.parse_compose(compose, "compose.yaml")
+
     def test_target_and_args(self) -> None:
         compose = {
             "services": {

@@ -167,7 +167,7 @@ jobs:
       CARRY_FROM: ${{ matrix.svc.carry-from }}
     steps:
       - name: Set up QEMU
-        if: inputs.platforms != 'linux/amd64'
+        if: (matrix.svc.platforms || inputs.platforms) != 'linux/amd64'
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -220,7 +220,7 @@ jobs:
           file: ${{ matrix.svc.dockerfile }}
           target: ${{ matrix.svc.target }}
           build-args: ${{ matrix.svc.args }}
-          platforms: ${{ inputs.platforms }}
+          platforms: ${{ matrix.svc.platforms || inputs.platforms }}
           push: ${{ env.PUBLISH == 'true' }}
           tags: ${{ matrix.svc.image }}:${{ needs.resolve.outputs.sha-tag }}
           # Layer cache in the registry, not the Actions cache: Actions caches are scoped to the branch

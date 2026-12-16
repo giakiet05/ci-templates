@@ -55,6 +55,7 @@ class Service:
         target: Optional build stage.
         args: Build arguments as KEY=VALUE lines.
         watch: Repo-relative globs whose changes require this service to be rebuilt.
+        platforms: Optional per-service target platforms override (e.g. "linux/amd64"), or "".
     """
 
     name: str
@@ -65,6 +66,7 @@ class Service:
     target: str
     args: tuple[str, ...]
     watch: tuple[str, ...]
+    platforms: str = ""
 
 
 @dataclass(frozen=True)
@@ -250,6 +252,13 @@ def parse_compose(compose: dict[str, Any], compose_file: str) -> tuple[list[Serv
         else:
             directory = posixpath.dirname(dockerfile) or "."
         extra_watch = _string_list(x_ci.get("watch"), f"service {name} x-ci.watch")
+        raw_platforms = x_ci.get("platforms")
+        if raw_platforms is None:
+            platforms = ""
+        elif isinstance(raw_platforms, str) and raw_platforms.strip():
+            platforms = raw_platforms.strip()
+        else:
+            raise PlanError(f"service {name} x-ci.platforms must be a non-empty string")
 
         service = Service(
             name=name,
@@ -260,6 +269,7 @@ def parse_compose(compose: dict[str, Any], compose_file: str) -> tuple[list[Serv
             target=target,
             args=args,
             watch=(_default_watch(directory), *extra_watch),
+            platforms=platforms,
         )
         seen_images[repo] = service
         services.append(service)
@@ -526,6 +536,7 @@ def _build_entry(svc: Service, carry_from: str) -> dict[str, str]:
         "dockerfile": svc.dockerfile,
         "target": svc.target,
         "args": "\n".join(svc.args),
+        "platforms": svc.platforms,
         "carry-from": carry_from,
     }
 
