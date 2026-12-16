@@ -35,6 +35,12 @@ on:
         description: Runner label for the deploy job (a self-hosted label when the target is LAN-only).
         type: string
         default: ubuntu-latest
+      platforms:
+        description: >-
+          Comma-separated target platforms for docker/build-push-action (e.g.
+          linux/amd64,linux/arm64). QEMU emulation is enabled automatically when needed.
+        type: string
+        default: linux/amd64
     secrets:
       COOLIFY_API_URL:
         required: false
@@ -160,6 +166,9 @@ jobs:
       SHA_TAG: ${{ needs.resolve.outputs.sha-tag }}
       CARRY_FROM: ${{ matrix.svc.carry-from }}
     steps:
+      - name: Set up QEMU
+        if: inputs.platforms != 'linux/amd64'
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # Pull requests log in too: they read the private registry layer cache.
@@ -211,6 +220,7 @@ jobs:
           file: ${{ matrix.svc.dockerfile }}
           target: ${{ matrix.svc.target }}
           build-args: ${{ matrix.svc.args }}
+          platforms: ${{ inputs.platforms }}
           push: ${{ env.PUBLISH == 'true' }}
           tags: ${{ matrix.svc.image }}:${{ needs.resolve.outputs.sha-tag }}
           # Layer cache in the registry, not the Actions cache: Actions caches are scoped to the branch
