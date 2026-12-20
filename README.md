@@ -142,6 +142,7 @@ vulnerabilities:
 | Secret | When | What |
 |---|---|---|
 | `GITHUB_TOKEN` | always | Provided by GitHub; pushes to GHCR and creates the release |
+| `GITOPS_TOKEN` | `deploy: gitops` | Fine-grained PAT (or GitHub App token) with `Contents: Read and write` scoped to `gitops-repo`. Required alongside `with: { gitops-repo, gitops-path }` (and optional `gitops-branch`, default `main`) |
 | `COOLIFY_API_URL`, `COOLIFY_TOKEN`, `COOLIFY_APP_UUID` | `deploy: coolify` | The Coolify app must use the repo's Compose file and have a `TAG` environment variable. The API token needs the `read`, `write` and `deploy` permissions (set `TAG`, trigger, poll the deployment status) |
 | `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` | optional, `deploy: coolify` | A Cloudflare Access service token, when the Coolify API (`/api/`) is behind an Access application with a Service Auth policy; set both or neither |
 
@@ -157,8 +158,9 @@ deploy job on a self-hosted runner: `with: { runs-on: <runner-label> }`.
 actions/plan/                    Compose + diff -> job matrices (Python, stdlib only, unit tested)
 actions/setup-toolchain/         Go / uv / Node from go.mod / pyproject.toml / package.json, then make ci-setup
 actions/deploy-coolify/          set TAG, trigger a Coolify deployment, wait for the result
+actions/deploy-gitops/           update image tags in a GitOps repo (K3s/ArgoCD) and push
 templates/pipeline.yml           starter workflow that consuming repos copy
-docs/adr/                        why the pipeline is shaped this way (release model, build overlay, minimal builds)
+docs/adr/                        why the pipeline is shaped this way (release model, build overlay, minimal builds, gitops)
 ```
 
 ## Working on this repo

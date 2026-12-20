@@ -9,6 +9,7 @@ lint:
 	docker run --rm -v "$(CURDIR):/repo:ro" -w /repo $(ACTIONLINT_IMAGE) -color
 	docker run --rm -v "$(CURDIR):/repo:ro" -w /repo $(ACTIONLINT_IMAGE) -color templates/pipeline.yml
 
-# Unit tests for the plan action; standard library only.
+# Unit tests for the plan and deploy-gitops actions; standard library only.
 test:
 	python3 -m unittest discover -s actions/plan/tests -v
+	python3 -m unittest discover -s actions/deploy-gitops/tests -v

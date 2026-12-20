@@ -27,6 +27,10 @@ jobs:
       compose-file: compose.yaml # deploy Compose file, repo-relative (default: compose.yaml)
       # build-compose-file: compose.override.yaml # build overlay; required when deploying to Coolify
       # promotion-branch: dev # PRs from it into main skip checks when they add nothing beyond it ("" = always check)
-      deploy: none # coolify | none (default: none); coolify needs the COOLIFY_* secrets
+      deploy: none # coolify | gitops | none (default: none)
+      # gitops-repo: giakiet05/k3s-infra # required when deploy is gitops (needs GITOPS_TOKEN secret)
+      # gitops-path: apps/my-app # file or directory in gitops-repo to update when deploy is gitops
+      # gitops-branch: main # target branch in gitops-repo (default: main)
       # runs-on: ubuntu-latest # runner for the deploy job; a self-hosted label when Coolify is LAN-only
+      # platforms: linux/amd64 # comma-separated platforms (e.g. linux/amd64,linux/arm64)
     secrets: inherit

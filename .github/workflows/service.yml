@@ -28,9 +28,25 @@ on:
         type: string
         default: dev
       deploy:
-        description: Deploy target for releases (coolify | none).
+        description: Deploy target for releases (coolify | gitops | none).
         type: string
         default: none
+      gitops-repo:
+        description: >-
+          GitOps repository in owner/repo format (e.g. giakiet05/k3s-infra). Required when deploy
+          is 'gitops'.
+        type: string
+        default: ""
+      gitops-path:
+        description: >-
+          File or directory path inside gitops-repo containing the Kubernetes manifests to update.
+          Required when deploy is 'gitops'.
+        type: string
+        default: ""
+      gitops-branch:
+        description: Target branch in gitops-repo (used when deploy is 'gitops').
+        type: string
+        default: main
       runs-on:
         description: Runner label for the deploy job (a self-hosted label when the target is LAN-only).
         type: string
@@ -54,6 +70,9 @@ on:
         required: false
       CF_ACCESS_CLIENT_SECRET:
         required: false
+      # Fine-grained PAT or GitHub App token with contents:write on gitops-repo (when deploy=gitops).
+      GITOPS_TOKEN:
+        required: false
 
 jobs:
   resolve:
@@ -71,11 +90,23 @@ jobs:
       - name: Validate inputs
         env:
           DEPLOY: ${{ inputs.deploy }}
+          GITOPS_REPO: ${{ inputs.gitops-repo }}
+          GITOPS_PATH: ${{ inputs.gitops-path }}
         run: |
           case "$DEPLOY" in
-            coolify | none) ;;
-            *) echo "::error title=inputs::deploy must be 'coolify' or 'none', got '$DEPLOY'"; exit 1 ;;
+            coolify | gitops | none) ;;
+            *) echo "::error title=inputs::deploy must be 'coolify', 'gitops' or 'none', got '$DEPLOY'"; exit 1 ;;
           esac
+          if [ "$DEPLOY" = "gitops" ]; then
+            if [ -z "$GITOPS_REPO" ]; then
+              echo "::error title=inputs::gitops-repo is required when deploy is 'gitops'"
+              exit 1
+            fi
+            if [ -z "$GITOPS_PATH" ]; then
+              echo "::error title=inputs::gitops-path is required when deploy is 'gitops'"
+              exit 1
+            fi
+          fi
       - name: Check out code with full history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -283,13 +314,14 @@ jobs:
   deploy:
     # A static name: GitHub leaves expressions unexpanded in the names of skipped jobs.
     name: deploy release
-    needs: promote
-    if: inputs.deploy == 'coolify'
+    needs: [resolve, promote]
+    if: inputs.deploy == 'coolify' || inputs.deploy == 'gitops'
     runs-on: ${{ inputs.runs-on }}
     permissions:
       contents: read
     steps:
       - name: Deploy to Coolify and wait for the result
+        if: inputs.deploy == 'coolify'
         uses: giakiet05/ci-templates/actions/deploy-coolify@main
         with:
           version: ${{ github.ref_name }}
@@ -298,6 +330,16 @@ jobs:
           app-uuid: ${{ secrets.COOLIFY_APP_UUID }}
           cf-access-client-id: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           cf-access-client-secret: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+      - name: Update GitOps manifests and push commit
+        if: inputs.deploy == 'gitops'
+        uses: giakiet05/ci-templates/actions/deploy-gitops@main
+        with:
+          version: ${{ github.ref_name }}
+          images: ${{ needs.resolve.outputs.all }}
+          repo: ${{ inputs.gitops-repo }}
+          path: ${{ inputs.gitops-path }}
+          branch: ${{ inputs.gitops-branch }}
+          token: ${{ secrets.GITOPS_TOKEN }}
 
   release:
     name: create GitHub release

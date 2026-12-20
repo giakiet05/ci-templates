@@ -1,0 +1,123 @@
+name: deploy-gitops
+description: >-
+  Update container image tags in Kubernetes YAML manifests inside a GitOps repository and push
+  the commit so ArgoCD reconciles the new release.
+
+inputs:
+  version:
+    description: Image tag to deploy, e.g. v1.2.0.
+    required: true
+  images:
+    description: >-
+      JSON array of promoted images (either the `all` output from actions/plan or a list of image
+      repository strings).
+    required: true
+  repo:
+    description: Target GitOps repository in owner/repo format (e.g. giakiet05/k3s-infra).
+    required: true
+  path:
+    description: File or directory path inside the GitOps repo containing manifests to update.
+    required: true
+  branch:
+    description: Branch in the GitOps repository to commit and push to.
+    required: false
+    default: main
+  token:
+    description: GitHub token with contents:write permission on the target GitOps repository.
+    required: true
+  source-repo:
+    description: Source application repository name used in the GitOps commit message.
+    required: false
+    default: ${{ github.repository }}
+  push-attempts:
+    description: Number of push attempts (with pull --rebase) when concurrent deploys race.
+    required: false
+    default: "3"
+
+runs:
+  using: composite
+  steps:
+    - name: Validate inputs
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        GITOPS_REPO: ${{ inputs.repo }}
+        GITOPS_PATH: ${{ inputs.path }}
+        GITOPS_BRANCH: ${{ inputs.branch }}
+        GITOPS_TOKEN: ${{ inputs.token }}
+        PUSH_ATTEMPTS: ${{ inputs.push-attempts }}
+      run: |
+        set -euo pipefail
+        if [ -z "$VERSION" ]; then
+          echo "::error title=deploy-gitops::version input is required"
+          exit 1
+        fi
+        if [ -z "$GITOPS_REPO" ]; then
+          echo "::error title=deploy-gitops::gitops-repo input is required when deploy is 'gitops'"
+          exit 1
+        fi
+        if [ -z "$GITOPS_PATH" ]; then
+          echo "::error title=deploy-gitops::gitops-path input is required when deploy is 'gitops'"
+          exit 1
+        fi
+        if [ -z "$GITOPS_BRANCH" ]; then
+          echo "::error title=deploy-gitops::gitops-branch input must not be empty"
+          exit 1
+        fi
+        if [ -z "$GITOPS_TOKEN" ]; then
+          echo "::error title=deploy-gitops::GITOPS_TOKEN secret is required when deploy is 'gitops'"
+          exit 1
+        fi
+        if ! [[ "$PUSH_ATTEMPTS" =~ ^[1-9][0-9]*$ ]]; then
+          echo "::error title=deploy-gitops::push-attempts must be a positive integer"
+          exit 1
+        fi
+
+    - name: Check out GitOps repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: ${{ inputs.repo }}
+        ref: ${{ inputs.branch }}
+        token: ${{ inputs.token }}
+        path: gitops-checkout
+        fetch-depth: 1
+
+    - name: Update manifests and push commit
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        IMAGES_JSON: ${{ inputs.images }}
+        GITOPS_CHECKOUT_DIR: gitops-checkout
+        GITOPS_PATH: ${{ inputs.path }}
+        GITOPS_BRANCH: ${{ inputs.branch }}
+        SOURCE_REPO: ${{ inputs.source-repo }}
+        PUSH_ATTEMPTS: ${{ inputs.push-attempts }}
+      run: |
+        set -euo pipefail
+
+        python3 "$GITHUB_ACTION_PATH/update_manifests.py"
+
+        cd "$GITOPS_CHECKOUT_DIR"
+        if [ -z "$(git status --porcelain)" ]; then
+          echo "level=info path=$GITOPS_PATH version=$VERSION msg=\"manifests already at target version\""
+          exit 0
+        fi
+
+        app_name="${SOURCE_REPO##*/}"
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git add -- "$GITOPS_PATH"
+        git commit -m "chore(deploy): bump ${app_name} to ${VERSION}"
+
+        for ((attempt = 1; attempt <= PUSH_ATTEMPTS; attempt++)); do
+          if git push origin "HEAD:${GITOPS_BRANCH}"; then
+            echo "level=info path=$GITOPS_PATH version=$VERSION attempt=$attempt msg=\"pushed gitops update\""
+            exit 0
+          fi
+          if [ "$attempt" -eq "$PUSH_ATTEMPTS" ]; then
+            echo "::error title=deploy-gitops::failed to push to ${GITOPS_BRANCH} after ${PUSH_ATTEMPTS} attempts"
+            exit 1
+          fi
+          echo "level=warn path=$GITOPS_PATH version=$VERSION attempt=$attempt msg=\"push rejected, rebasing and retrying\""
+          git pull --rebase origin "$GITOPS_BRANCH"
+        done
