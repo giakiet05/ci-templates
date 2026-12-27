@@ -70,6 +70,47 @@ class StripTagAndDigestTest(unittest.TestCase):
         )
 
 
+class UpdateAppVersionTest(unittest.TestCase):
+    """Replacement of the version the apps display."""
+
+    def test_updates_the_value_and_keeps_references_quotes_and_comments(self) -> None:
+        manifest = (
+            "data:\n"
+            '  APP_VERSION: "main" # shown in the footer\n'
+            "  # APP_VERSION: old\n"
+            "  APP_VERSION_NOTE: main\n"
+            "env:\n"
+            "  - name: APP_VERSION\n"
+            "    valueFrom:\n"
+            "      configMapKeyRef:\n"
+            "        key: APP_VERSION\n"
+        )
+        updated, replacements = update_manifests.update_app_version(manifest, "v1.2.0")
+        self.assertEqual(replacements, 1)
+        self.assertEqual(
+            updated,
+            manifest.replace('APP_VERSION: "main"', 'APP_VERSION: "v1.2.0"'),
+        )
+
+    def test_is_idempotent_and_keeps_crlf(self) -> None:
+        updated, replacements = update_manifests.update_app_version("  APP_VERSION: main\r\n", "v1.2.0")
+        self.assertEqual((updated, replacements), ("  APP_VERSION: v1.2.0\r\n", 1))
+        self.assertEqual(update_manifests.update_app_version(updated, "v1.2.0"), (updated, 0))
+
+    def test_update_manifests_changes_images_and_version_together(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "app").mkdir()
+            (root / "app" / "configmap.yaml").write_text('  APP_VERSION: "main"\n', encoding="utf-8")
+            (root / "app" / "server.yaml").write_text("  image: ghcr.io/o/app:main\n", encoding="utf-8")
+            result = update_manifests.update_manifests(root, "app", {"ghcr.io/o/app"}, "v1.2.0")
+            self.assertEqual(result.files_changed, ["app/configmap.yaml", "app/server.yaml"])
+            self.assertEqual((result.replacements, result.version_replacements), (1, 1))
+            self.assertEqual(
+                (root / "app" / "configmap.yaml").read_text(encoding="utf-8"), '  APP_VERSION: "v1.2.0"\n'
+            )
+
+
 class UpdateContentTest(unittest.TestCase):
     """Line-level YAML image tag replacement."""
 

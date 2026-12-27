@@ -27,6 +27,9 @@ where `k3s-infra` stores plain Kubernetes YAML manifests under `apps/<project>/`
 - Manifest edits use stdlib-only line-based matching rather than YAML re-serialization so comments,
   key ordering, and multi-document formatting stay intact. Non-matching images (e.g. `busybox`) are
   untouched; zero matches fail the job fast.
+- The same step sets every `APP_VERSION:` entry under `gitops-path` (normally one ConfigMap key that
+  the services read) to the release version, so the version an app displays follows its tag. Repos
+  without that entry are unaffected.
 - Keep `deploy: coolify` and `actions/deploy-coolify` intact.
 
 ## Consequences

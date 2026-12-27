@@ -158,7 +158,7 @@ deploy job on a self-hosted runner: `with: { runs-on: <runner-label> }`.
 actions/plan/                    Compose + diff -> job matrices (Python, stdlib only, unit tested)
 actions/setup-toolchain/         Go / uv / Node from go.mod / pyproject.toml / package.json, then make ci-setup
 actions/deploy-coolify/          set TAG, trigger a Coolify deployment, wait for the result
-actions/deploy-gitops/           update image tags in a GitOps repo (K3s/ArgoCD) and push
+actions/deploy-gitops/           update image tags and APP_VERSION in a GitOps repo (K3s/ArgoCD) and push
 templates/pipeline.yml           starter workflow that consuming repos copy
 docs/adr/                        why the pipeline is shaped this way (release model, build overlay, minimal builds, gitops)
 ```

@@ -1,6 +1,6 @@
 name: deploy-gitops
 description: >-
-  Update container image tags in Kubernetes YAML manifests inside a GitOps repository and push
+  Update image tags and APP_VERSION in Kubernetes YAML manifests inside a GitOps repository and push
   the commit so ArgoCD reconciles the new release.
 
 inputs:

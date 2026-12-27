@@ -2,8 +2,8 @@
 """Update container image tags in Kubernetes YAML manifests for GitOps deploys.
 
 Scans a target file or directory inside a checked-out GitOps repository and replaces the tag
-or digest on every `image:` line whose repository matches one of the promoted images. Uses
-line-based replacement so comments, key order, and multi-document YAML formatting stay intact.
+or digest on every `image:` line whose repository matches one of the promoted images, plus the
+value of every `APP_VERSION:` entry (the version the apps display). Uses line-based replacement so comments, key order, and multi-document YAML formatting stay intact.
 Standard library only.
 """
 
@@ -27,6 +27,16 @@ IMAGE_LINE_RE = re.compile(
     r"(?P<suffix>\s*(?:#.*)?)$"
 )
 
+# Matches an `APP_VERSION: value` mapping entry, as found in a ConfigMap's `data`. References to the
+# key (`key: APP_VERSION`, `name: APP_VERSION`) and commented-out lines never match.
+VERSION_LINE_RE = re.compile(
+    r"^(?P<prefix>\s*APP_VERSION:[ \t]+)"
+    r"(?P<quote>['\"]?)"
+    r"(?P<value>[^\s#'\"]+)"
+    r"(?P=quote)"
+    r"(?P<suffix>\s*(?:#.*)?)$"
+)
+
 
 class UpdateError(Exception):
     """Raised when inputs are invalid or no manifest images match."""
@@ -42,6 +52,7 @@ class UpdateResult:
         unmatched_images: Set of target image repositories not found anywhere in the target path.
         replacements: Total number of `image:` lines whose tag/digest actually changed.
         occurrences: Total number of `image:` lines matching the target repositories.
+        version_replacements: Total number of `APP_VERSION:` values that actually changed.
     """
 
     files_changed: list[str]
@@ -49,6 +60,7 @@ class UpdateResult:
     unmatched_images: set[str]
     replacements: int
     occurrences: int
+    version_replacements: int
 
 
 def parse_images_json(raw: str) -> set[str]:
@@ -196,10 +208,36 @@ def update_content(
     return "".join(output_lines), matched, replacements, occurrences
 
 
+def update_app_version(content: str, version: str) -> tuple[str, int]:
+    """Set every `APP_VERSION:` entry of a YAML document string to the deployed version.
+
+    Args:
+        content: Raw YAML file contents.
+        version: Release version to write (e.g. `v1.2.0`).
+
+    Returns:
+        Tuple of (updated_content, replacements_count).
+    """
+    replacements = 0
+    output_lines: list[str] = []
+    for line in content.splitlines(keepends=True):
+        body = line.rstrip("\r\n")
+        match = VERSION_LINE_RE.match(body)
+        if match and match.group("value") != version:
+            replacements += 1
+            quote = match.group("quote")
+            line = (
+                f"{match.group('prefix')}{quote}{version}{quote}{match.group('suffix')}"
+                f"{line[len(body):]}"
+            )
+        output_lines.append(line)
+    return "".join(output_lines), replacements
+
+
 def update_manifests(
     root: Path, target_rel: str, target_repos: set[str], version: str
 ) -> UpdateResult:
-    """Update all matching image tags across YAML manifests under target_rel.
+    """Update all matching image tags and `APP_VERSION` entries under target_rel.
 
     Args:
         root: Root directory of the checked-out GitOps repository.
@@ -223,10 +261,13 @@ def update_manifests(
     all_matched: set[str] = set()
     total_replacements = 0
     total_occurrences = 0
+    total_version_replacements = 0
 
     for file_path in files:
         original = file_path.read_text(encoding="utf-8")
         updated, matched, replacements, occurrences = update_content(original, target_repos, version)
+        updated, version_replacements = update_app_version(updated, version)
+        total_version_replacements += version_replacements
         all_matched.update(matched)
         total_replacements += replacements
         total_occurrences += occurrences
@@ -246,6 +287,7 @@ def update_manifests(
         unmatched_images=target_repos - all_matched,
         replacements=total_replacements,
         occurrences=total_occurrences,
+        version_replacements=total_version_replacements,
     )
 
 
@@ -280,6 +322,7 @@ def main() -> int:
     print(
         f"level=info path={target_path} version={version} "
         f"occurrences={result.occurrences} replacements={result.replacements} "
+        f"version_replacements={result.version_replacements} "
         f"files_changed={len(result.files_changed)}"
     )
     for rel in result.files_changed:
